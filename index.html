@@ -112,7 +112,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
   <h3>👆 Tap to run</h3>
   Tap the <b>middle circle</b> or a <b>rival's circle</b> to run there and grab a ball. After grabbing, tap <b>your circle</b> to bring it home. You won't run back automatically!
   <h3>💨 Double-tap dash</h3>
-  Double-tap a circle to dash 1.2× faster. But stamina is limited — dash too much and you'll get tired and slow (0.8×). Stamina is hidden, so use it wisely!
+  Double-tap a circle to dash 1.5× faster. But stamina is limited — dash too much and you'll get tired and slow (0.5×). Stamina is hidden, so use it wisely!
   <h3>🛝 Slide &amp; cut</h3>
   Touching a circle confirms your grab/drop slide. Tap your next circle <b>while sliding</b> for a <b>NICE!</b> quick turn! Wait until the slide ends and it's <b>LATE</b> — you stop, and your next start will be slow.
   <h3>😈 Steal!</h3>
@@ -223,8 +223,8 @@ function setupGame(){
   centerBalls=BALLS[players];gameOver=false;countdown=3.4;raceTime=0;particles=[];floaters=[];
 }
 function speedFactor(r){
-  let f=r.dash?1.2:1;
-  if(r.stamina<=0&&!r.dash)f*=.8; /* the dash that spends the last stamina still runs at 1.2x */
+  let f=r.dash?1.5:1;
+  if(r.stamina<=0&&!r.dash)f*=.5; /* the dash that spends the last stamina still runs at 1.5x */
   if(!r.isPlayer)f*=level==="easy"?.93:level==="hard"?1.04:1;
   return f;
 }
