@@ -189,17 +189,27 @@ let runners=[],centerBalls=0,gameOver=false,countdown=0,raceTime=0,particles=[],
 const COLORS=["#ff5252","#42a5f5","#ab47bc","#ffa726","#26a69a"];
 const SKIN=["#ffd9b3","#c68863","#8d5524","#ffcf9f","#a9744f"];
 const BALLS={3:5,4:7,5:9};
-const LAYOUTS={
- 3:[{x:200,y:562},{x:72,y:112},{x:328,y:112}],
- 4:[{x:200,y:566},{x:66,y:118},{x:200,y:76},{x:334,y:118}],
- 5:[{x:200,y:566},{x:58,y:308},{x:74,y:108},{x:326,y:108},{x:342,y:308}]
-};
-const CENTER={x:200,y:322};
-const BASE_SPEED=168,ACCEL=330,SLIDE_FRICTION=520,ARRIVE_R=36;
+const CENTER={x:200,y:320};
+/* Top-down view. Bases sit on a circle around the center basket:
+   equal angles (3P=120°, 4P=90°, 5P=72°) and equal distance for
+   every player. Player 0 (YOU) is always at the bottom.
+   The scale is stretched (small baskets, bases near the edges) and
+   the run speed is tuned so that center basket -> own basket takes
+   about 3.0 seconds from a standstill, slide-in included. */
+const RADIUS=166;
+function layout(n){
+  return Array.from({length:n},(_,i)=>{
+    const a=Math.PI/2+i*2*Math.PI/n;
+    return {x:Math.round((CENTER.x+RADIUS*Math.cos(a))*10)/10,
+            y:Math.round((CENTER.y+RADIUS*Math.sin(a))*10)/10};
+  });
+}
+const LAYOUTS={3:layout(3),4:layout(4),5:layout(5)};
+const BASE_SPEED=56,ACCEL=132,SLIDE_FRICTION=160,ARRIVE_R=30;
 
 function makeRunner(i,pos){
   const dx=CENTER.x-pos.x,dy=CENTER.y-pos.y,L=Math.hypot(dx,dy);
-  return {i,x:pos.x+dx/L*52,y:pos.y+dy/L*52,vx:0,vy:0,base:pos,balls:0,carry:false,
+  return {i,x:pos.x+dx/L*44,y:pos.y+dy/L*44,vx:0,vy:0,heading:Math.atan2(dy,dx),base:pos,balls:0,carry:false,
     target:null,state:"idle",stamina:10,dash:false,cut:0,slowStart:0,slideT:0,
     aiT:Math.random()*.4,runPhase:Math.random()*6,face:1,isPlayer:i===0,name:i===0?"YOU":"CPU"+i};
 }
@@ -309,7 +319,8 @@ function updateRunner(r,dt){
   r.x+=r.vx*dt;r.y+=r.vy*dt;
   r.x=Math.max(22,Math.min(W-22,r.x));r.y=Math.max(30,Math.min(H-24,r.y));
   if(Math.abs(r.vx)>8)r.face=r.vx>0?1:-1;
-  r.runPhase+=Math.hypot(r.vx,r.vy)*dt*.055;
+  if(Math.hypot(r.vx,r.vy)>10)r.heading=Math.atan2(r.vy,r.vx);
+  r.runPhase+=Math.hypot(r.vx,r.vy)*dt*.09;
   if(r.cut>0)r.cut-=dt;
   if(r.slowStart>0&&r.state==="run")r.slowStart-=dt;
 }
@@ -341,106 +352,143 @@ function drawBall(x,y,r){
   ctx.restore();ctx.beginPath();ctx.arc(x,y,r,0,6.29);ctx.strokeStyle="rgba(90,110,20,.55)";ctx.lineWidth=1;ctx.stroke();
 }
 function drawBasket(x,y,color,count,label,isCenter,tappable){
+  /* true top-down basket: a perfect circle */
+  const R=isCenter?32:29;
   ctx.save();
   if(tappable&&screen==="game"&&!gameOver){
-    const pulse=1+Math.sin(performance.now()/280)*.06;
-    ctx.beginPath();ctx.arc(x,y,40*pulse,0,6.29);
-    ctx.strokeStyle="rgba(255,255,255,.75)";ctx.lineWidth=3;ctx.setLineDash([7,6]);ctx.stroke();ctx.setLineDash([]);
+    const pulse=1+Math.sin(performance.now()/280)*.05;
+    ctx.beginPath();ctx.arc(x,y,(R+9)*pulse,0,6.29);
+    ctx.strokeStyle="rgba(255,255,255,.8)";ctx.lineWidth=3;ctx.setLineDash([7,6]);ctx.stroke();ctx.setLineDash([]);
   }
-  /* basket */
-  ctx.beginPath();ctx.ellipse(x,y+8,34,15,0,0,6.29);ctx.fillStyle="rgba(0,0,0,.22)";ctx.fill();
-  ctx.beginPath();ctx.moveTo(x-32,y-8);ctx.lineTo(x+32,y-8);ctx.lineTo(x+25,y+16);ctx.lineTo(x-25,y+16);ctx.closePath();
-  ctx.fillStyle=color;ctx.fill();ctx.strokeStyle="rgba(0,0,0,.3)";ctx.lineWidth=2;ctx.stroke();
-  ctx.strokeStyle="rgba(255,255,255,.5)";ctx.lineWidth=1.6;
-  for(let i=-2;i<=2;i++){ctx.beginPath();ctx.moveTo(x+i*12,y-8);ctx.lineTo(x+i*9.5,y+16);ctx.stroke()}
-  ctx.beginPath();ctx.ellipse(x,y-8,32,9,0,0,6.29);ctx.fillStyle="#fff";ctx.fill();
-  ctx.strokeStyle=color;ctx.lineWidth=3;ctx.stroke();
-  /* balls inside */
+  ctx.beginPath();ctx.arc(x,y+4,R,0,6.29);ctx.fillStyle="rgba(0,0,0,.22)";ctx.fill();
+  ctx.beginPath();ctx.arc(x,y,R,0,6.29);ctx.fillStyle=color;ctx.fill();
+  ctx.strokeStyle="rgba(0,0,0,.3)";ctx.lineWidth=2;ctx.stroke();
+  ctx.beginPath();ctx.arc(x,y,R-7,0,6.29);ctx.fillStyle="#fdf6e3";ctx.fill();
+  /* woven look: concentric rings + radial spokes */
+  ctx.save();ctx.beginPath();ctx.arc(x,y,R-7,0,6.29);ctx.clip();
+  ctx.strokeStyle="rgba(141,110,99,.4)";ctx.lineWidth=1.6;
+  [R-13,R-19].forEach(rr=>{if(rr>4){ctx.beginPath();ctx.arc(x,y,rr,0,6.29);ctx.stroke()}});
+  for(let i=0;i<12;i++){const a=i*Math.PI/6;
+    ctx.beginPath();ctx.moveTo(x+Math.cos(a)*4,y+Math.sin(a)*4);
+    ctx.lineTo(x+Math.cos(a)*(R-7),y+Math.sin(a)*(R-7));ctx.stroke()}
+  ctx.restore();
+  ctx.beginPath();ctx.arc(x,y,R-7,0,6.29);ctx.strokeStyle=color;ctx.lineWidth=2.5;ctx.stroke();
+  /* balls inside, seen from directly above */
   const shown=Math.min(count,isCenter?9:3);
-  for(let i=0;i<shown;i++){
-    const bx=x+(i%3-1)*15+(shown<=3?0:(Math.floor(i/3)%2)*5-2);
-    const by=y-13-Math.floor(i/3)*11+(i%3===1?-4:0);
-    drawBall(bx,by,8.5);
-  }
+  const spots=isCenter
+    ? [[0,0],[-13,-8],[13,-8],[-13,9],[13,9],[0,-15],[0,16],[-18,1],[18,1]]
+    : [[-9,4],[9,4],[0,-9]];
+  for(let i=0;i<shown;i++)drawBall(x+spots[i][0],y+spots[i][1],8.5);
+  ctx.textAlign="center";
   if(isCenter&&count>0){
-    ctx.font="900 15px Arial";ctx.textAlign="center";
+    ctx.font="900 15px Arial";
     ctx.fillStyle="#fff";ctx.strokeStyle="rgba(0,0,0,.45)";ctx.lineWidth=3;
-    ctx.strokeText("×"+count,x,y+34);ctx.fillText("×"+count,x,y+34);
+    ctx.strokeText("×"+count,x,y+R+19);ctx.fillText("×"+count,x,y+R+19);
   }
   if(label){
-    ctx.font="900 13px Arial";ctx.textAlign="center";
+    ctx.font="900 13px Arial";
     ctx.fillStyle="#fff";ctx.strokeStyle="rgba(0,0,0,.5)";ctx.lineWidth=3.5;
-    const ly=y+(y<200?-40:44);
+    const ly=y>430?y+R+21:y-R-13;
     ctx.strokeText(label,x,ly);ctx.fillText(label,x,ly);
   }
   ctx.restore();
 }
 function drawRunner(r){
-  const sp=Math.hypot(r.vx,r.vy),bob=sp>15?Math.abs(Math.sin(r.runPhase))*3.2:0;
-  const lean=Math.max(-.35,Math.min(.35,r.vx/420));
-  ctx.save();ctx.translate(r.x,r.y);ctx.rotate(lean);
-  ctx.beginPath();ctx.ellipse(0,17,15,5,0,0,6.29);ctx.fillStyle="rgba(0,0,0,.25)";ctx.fill();
-  if(r.state==="slide"&&sp>40){ /* slide dust */
+  /* true top-down runner: cap, shoulders, swinging arms and legs.
+     Local +x is the running direction. */
+  const sp=Math.hypot(r.vx,r.vy);
+  const ang=sp>10?Math.atan2(r.vy,r.vx):(r.heading||0);
+  const swing=sp>8?Math.sin(r.runPhase)*8:0;
+  ctx.save();ctx.translate(r.x,r.y);
+  ctx.beginPath();ctx.ellipse(0,4,17,13,0,0,6.29);ctx.fillStyle="rgba(0,0,0,.25)";ctx.fill();
+  ctx.rotate(ang);
+  if(r.state==="slide"&&sp>18){ /* slide dust behind */
     ctx.fillStyle="rgba(255,255,255,.55)";
-    for(let i=0;i<3;i++){ctx.beginPath();ctx.arc(-r.face*(12+i*7),15-i*2,4.5-i,0,6.29);ctx.fill()}
+    for(let i=0;i<3;i++){ctx.beginPath();ctx.arc(-17-i*7,(i-1)*5,4.5-i,0,6.29);ctx.fill()}
   }
-  const legSwing=sp>15?Math.sin(r.runPhase)*9:0;
-  ctx.strokeStyle="#334";ctx.lineWidth=5;ctx.lineCap="round";
-  ctx.beginPath();ctx.moveTo(-4,6-bob);ctx.lineTo(-4+legSwing,16);ctx.stroke();
-  ctx.beginPath();ctx.moveTo(4,6-bob);ctx.lineTo(4-legSwing,16);ctx.stroke();
-  /* shoes */
+  ctx.lineCap="round";
+  /* legs + shoes */
+  ctx.strokeStyle="#334";ctx.lineWidth=5.5;
+  ctx.beginPath();ctx.moveTo(-6,-5);ctx.lineTo(-15+swing,-7);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(-6,5);ctx.lineTo(-15-swing,7);ctx.stroke();
   ctx.fillStyle="#fff";
-  ctx.beginPath();ctx.arc(-4+legSwing,17,3.6,0,6.29);ctx.fill();
-  ctx.beginPath();ctx.arc(4-legSwing,17,3.6,0,6.29);ctx.fill();
-  /* body */
-  ctx.beginPath();if(ctx.roundRect)ctx.roundRect(-10,-12-bob,20,20,7);else ctx.rect(-10,-12-bob,20,20);ctx.fillStyle=COLORS[r.i];ctx.fill();
+  ctx.beginPath();ctx.arc(-16+swing,-7,4,0,6.29);ctx.fill();
+  ctx.beginPath();ctx.arc(-16-swing,7,4,0,6.29);ctx.fill();
+  ctx.fillStyle=COLORS[r.i];
+  ctx.beginPath();ctx.arc(-16+swing,-7,1.8,0,6.29);ctx.fill();
+  ctx.beginPath();ctx.arc(-16-swing,7,1.8,0,6.29);ctx.fill();
+  /* torso / shoulders */
+  ctx.beginPath();ctx.ellipse(-2,0,13,11.5,0,0,6.29);ctx.fillStyle=COLORS[r.i];ctx.fill();
   ctx.strokeStyle="rgba(0,0,0,.25)";ctx.lineWidth=1.6;ctx.stroke();
+  ctx.strokeStyle="rgba(255,255,255,.75)";ctx.lineWidth=3;
+  ctx.beginPath();ctx.moveTo(-9,-7);ctx.lineTo(-9,7);ctx.stroke();
   /* arms */
-  ctx.strokeStyle=SKIN[r.i];ctx.lineWidth=4.6;
-  const armSwing=sp>15?Math.sin(r.runPhase)*7:0;
+  ctx.strokeStyle=SKIN[r.i];ctx.lineWidth=5;
   if(r.carry){
-    ctx.beginPath();ctx.moveTo(-8,-8-bob);ctx.lineTo(-7,-24-bob);ctx.stroke();
-    ctx.beginPath();ctx.moveTo(8,-8-bob);ctx.lineTo(7,-24-bob);ctx.stroke();
-    drawBall(0,-31-bob,9.5);
+    ctx.beginPath();ctx.moveTo(3,-10);ctx.lineTo(15,-7);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(3,10);ctx.lineTo(15,7);ctx.stroke();
+    drawBall(20,0,9.5);
   }else{
-    ctx.beginPath();ctx.moveTo(-9,-8-bob);ctx.lineTo(-13,-1-bob+armSwing*.5);ctx.stroke();
-    ctx.beginPath();ctx.moveTo(9,-8-bob);ctx.lineTo(13,-1-bob-armSwing*.5);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(3,-10);ctx.lineTo(9-swing*.7,-16);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(3,10);ctx.lineTo(9+swing*.7,16);ctx.stroke();
+    ctx.fillStyle=SKIN[r.i];
+    ctx.beginPath();ctx.arc(9-swing*.7,-16,3.4,0,6.29);ctx.fill();
+    ctx.beginPath();ctx.arc(9+swing*.7,16,3.4,0,6.29);ctx.fill();
   }
-  /* head + cap */
-  ctx.beginPath();ctx.arc(0,-21-bob,9.5,0,6.29);ctx.fillStyle=SKIN[r.i];ctx.fill();
-  ctx.beginPath();ctx.arc(0,-23.5-bob,9.5,Math.PI,6.29);ctx.fillStyle=COLORS[r.i];ctx.fill();
-  ctx.beginPath();ctx.ellipse(r.face*9,-23.5-bob,6,2.6,0,0,6.29);ctx.fill();
-  ctx.fillStyle="#222";
-  ctx.beginPath();ctx.arc(r.face*3.4,-20.5-bob,1.5,0,6.29);ctx.fill();
+  /* head: mostly cap from above, brim pointing forward */
+  ctx.beginPath();ctx.arc(7,0,8.5,0,6.29);ctx.fillStyle=SKIN[r.i];ctx.fill();
+  ctx.beginPath();ctx.ellipse(15,0,6.5,5,0,0,6.29);ctx.fillStyle=COLORS[r.i];ctx.fill();
+  ctx.beginPath();ctx.arc(5,0,8,0,6.29);ctx.fillStyle=COLORS[r.i];ctx.fill();
+  ctx.strokeStyle="rgba(0,0,0,.22)";ctx.lineWidth=1.4;ctx.stroke();
+  ctx.beginPath();ctx.arc(5,0,2,0,6.29);ctx.fillStyle="#fff";ctx.fill();
+  ctx.restore();
   if(r.isPlayer){
     ctx.font="900 11px Arial";ctx.textAlign="center";
     ctx.fillStyle="#ffe93c";ctx.strokeStyle="rgba(0,0,0,.55)";ctx.lineWidth=3;
-    ctx.strokeText("▼ YOU",0,-46-bob);ctx.fillText("▼ YOU",0,-46-bob);
+    ctx.strokeText("▼ YOU",r.x,r.y-30);ctx.fillText("▼ YOU",r.x,r.y-30);
   }
+}
+function drawScores(){
+  /* score pills along the top, below the Quit / sound buttons */
+  const fs=runners.length>=5?10.5:runners.length===4?12:13;
+  const pad=runners.length>=5?20:runners.length===4?24:34;
+  ctx.save();ctx.font="900 "+fs+"px Arial";ctx.textAlign="left";
+  const labels=runners.map(r=>r.name+" "+r.balls+"/3");
+  const widths=labels.map(t=>ctx.measureText(t).width+pad);
+  const total=widths.reduce((a,b)=>a+b,0)+(runners.length-1)*6;
+  let x=(W-total)/2;const y=46;
+  runners.forEach((r,i)=>{
+    ctx.beginPath();
+    if(ctx.roundRect)ctx.roundRect(x,y,widths[i],25,12.5);else ctx.rect(x,y,widths[i],25);
+    ctx.fillStyle="rgba(10,45,22,.72)";ctx.fill();
+    ctx.beginPath();ctx.arc(x+pad*.42,y+12.5,5.5,0,6.29);ctx.fillStyle=COLORS[r.i];ctx.fill();
+    ctx.strokeStyle="#fff";ctx.lineWidth=1.6;ctx.stroke();
+    ctx.fillStyle="#fff";ctx.fillText(labels[i],x+pad*.72,y+12.5+fs*.36);
+    x+=widths[i]+6;
+  });
+  ctx.font="900 15px Arial";ctx.textAlign="center";
+  ctx.fillStyle="#fff";ctx.strokeStyle="rgba(0,0,0,.5)";ctx.lineWidth=3.5;
+  ctx.strokeText("FIRST TO 3",W/2,92);ctx.fillText("FIRST TO 3",W/2,92);
   ctx.restore();
 }
 function draw(){
-  /* court */
+  /* plain ground seen from directly above: no court lines */
   const g=ctx.createLinearGradient(0,0,0,H);
-  g.addColorStop(0,"#2f9e57");g.addColorStop(1,"#1d7a3a");
+  g.addColorStop(0,"#35a75c");g.addColorStop(1,"#1d7a3a");
   ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
-  ctx.fillStyle="#3b7dd8";ctx.fillRect(34,54,W-68,H-108);
-  ctx.strokeStyle="#fff";ctx.lineWidth=3;ctx.strokeRect(34,54,W-68,H-108);
-  ctx.lineWidth=2;
-  ctx.beginPath();ctx.moveTo(34,H/2);ctx.lineTo(W-34,H/2);ctx.stroke();
-  ctx.strokeRect(96,150,W-192,H-300);
-  ctx.beginPath();ctx.moveTo(W/2,150);ctx.lineTo(W/2,H-150);ctx.stroke();
-  /* net */
-  ctx.fillStyle="rgba(20,30,40,.75)";ctx.fillRect(28,H/2-3,W-56,6);
-  ctx.fillStyle="#fff";ctx.fillRect(28,H/2-5,W-56,2.4);
+  ctx.fillStyle="rgba(255,255,255,.045)";
+  for(let i=0;i<W;i+=100)ctx.fillRect(i,0,50,H); /* mowing stripes */
   if(!runners.length)return;
   const me=runners[0];
+  /* circle through every base: same angle, same distance from center */
+  ctx.beginPath();ctx.arc(CENTER.x,CENTER.y,RADIUS,0,6.29);
+  ctx.strokeStyle="rgba(255,255,255,.35)";ctx.lineWidth=2;ctx.setLineDash([4,7]);ctx.stroke();ctx.setLineDash([]);
   drawBasket(CENTER.x,CENTER.y,"#8d6e63",centerBalls,"",true,!me.carry);
   runners.forEach(r=>drawBasket(r.base.x,r.base.y,COLORS[r.i],r.balls,r.name,false,
     r.isPlayer?me.carry:!me.carry));
-  /* target marker */
+  /* target marker: a true circle */
   if(me.target&&screen==="game"){
-    ctx.beginPath();ctx.arc(me.target.x,me.target.y,44+Math.sin(performance.now()/160)*3,0,6.29);
+    ctx.beginPath();ctx.arc(me.target.x,me.target.y,37+Math.sin(performance.now()/160)*2.5,0,6.29);
     ctx.strokeStyle=me.dash?"#ffe93c":"rgba(255,255,255,.9)";ctx.lineWidth=3.5;ctx.stroke();
   }
   [...runners].sort((a,b)=>a.y-b.y).forEach(drawRunner);
@@ -449,6 +497,15 @@ function draw(){
   floaters.forEach(f=>{ctx.globalAlpha=Math.min(1,f.t);ctx.font="900 16px Arial";ctx.textAlign="center";
     ctx.strokeStyle="rgba(0,0,0,.55)";ctx.lineWidth=3.5;ctx.strokeText(f.txt,f.x,f.y);
     ctx.fillStyle=f.c==="#ff5252"?"#fff":f.c;ctx.fillText(f.txt,f.x,f.y)});ctx.globalAlpha=1;
+  drawScores();
+  /* hint bar */
+  ctx.save();
+  ctx.beginPath();
+  if(ctx.roundRect)ctx.roundRect(38,H-44,W-76,32,16);else ctx.rect(38,H-44,W-76,32);
+  ctx.fillStyle="rgba(10,45,22,.72)";ctx.fill();
+  ctx.font="800 13.5px Arial";ctx.textAlign="center";ctx.fillStyle="#fff";
+  ctx.fillText("Tap a basket to run!  Double-tap = dash",W/2,H-23);
+  ctx.restore();
   if(countdown>0&&screen==="game"){
     const n=Math.ceil(countdown-.4);
     ctx.fillStyle="rgba(0,0,0,.3)";ctx.fillRect(0,0,W,H);
