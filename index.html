@@ -108,15 +108,15 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 <!-- rules -->
 <div class="modal" id="rulesModal"><div class="box">
   <h3>🎾 Goal</h3>
-  Balls start in the middle basket. Be the first to collect <b>3 balls</b> in your own basket!
+  Balls start in the middle circle. Be the first to collect <b>3 balls</b> in your own circle!
   <h3>👆 Tap to run</h3>
-  Tap the <b>middle basket</b> or a <b>rival's basket</b> to run there and grab a ball. After grabbing, tap <b>your basket</b> to bring it home. You won't run back automatically!
+  Tap the <b>middle circle</b> or a <b>rival's circle</b> to run there and grab a ball. After grabbing, tap <b>your circle</b> to bring it home. You won't run back automatically!
   <h3>💨 Double-tap dash</h3>
-  Double-tap a basket to dash 1.2× faster. But stamina is limited — dash too much and you'll get tired and slow (0.8×). Stamina is hidden, so use it wisely!
+  Double-tap a circle to dash 1.2× faster. But stamina is limited — dash too much and you'll get tired and slow (0.8×). Stamina is hidden, so use it wisely!
   <h3>🛝 Slide &amp; cut</h3>
-  You slide when you grab or drop a ball. Tap your next basket <b>while sliding</b> for a quick turn! Hesitate and stop, and your next start will be slow.
+  Touching a circle confirms your grab/drop slide. Tap your next circle <b>while sliding</b> for a <b>NICE!</b> quick turn! Wait until the slide ends and it's <b>LATE</b> — you stop, and your next start will be slow.
   <h3>😈 Steal!</h3>
-  You can steal balls from rivals' baskets. Watch out — they will steal from you too!
+  You can steal balls from rivals' circles. Watch out — they will steal from you too!
   <div style="text-align:center"><button class="subbtn" id="rulesClose">Close</button></div>
 </div></div>
 </div>
@@ -151,6 +151,8 @@ const SE={
   drop(){tone(784,0,.12,"triangle",.15);tone(1047,.09,.16,"triangle",.15)},
   steal(){tone(880,0,.1,"square",.05,440)},
   slide(){noise(0,.28,.07,500)},
+  nice(){tone(880,0,.1,"triangle",.16);tone(1175,.07,.14,"triangle",.16);tone(1568,.14,.2,"triangle",.14)},
+  late(){tone(330,0,.16,"sine",.07,262)},
   count(final){tone(final?1047:587,0,final?.35:.14,"triangle",.16)},
   win(){[523,659,784,1047,784,1047].forEach((f,i)=>tone(f,i*.13,.28,"triangle",.16))},
   lose(){[392,330,262,196].forEach((f,i)=>tone(f,i*.17,.3,"triangle",.13))}
@@ -190,13 +192,15 @@ const COLORS=["#ff5252","#42a5f5","#ab47bc","#ffa726","#26a69a"];
 const SKIN=["#ffd9b3","#c68863","#8d5524","#ffcf9f","#a9744f"];
 const BALLS={3:5,4:7,5:9};
 const CENTER={x:200,y:320};
-/* Top-down view. Bases sit on a circle around the center basket:
+/* Top-down view. Bases sit on a circle around the center circle:
    equal angles (3P=120°, 4P=90°, 5P=72°) and equal distance for
    every player. Player 0 (YOU) is always at the bottom.
-   The scale is stretched (small baskets, bases near the edges) and
-   the run speed is tuned so that center basket -> own basket takes
-   about 3.0 seconds from a standstill, slide-in included. */
+   Speed is about twice the original tuning: center circle -> own
+   circle takes about 1.5 seconds from a standstill, slide-in
+   included, while the slide itself lasts ~0.45s so there is a
+   readable window to tap the next circle for a NICE! judgment. */
 const RADIUS=166;
+const CENTER_R=32,BASE_R=29; /* touching the circle line confirms the grab/drop slide */
 function layout(n){
   return Array.from({length:n},(_,i)=>{
     const a=Math.PI/2+i*2*Math.PI/n;
@@ -205,12 +209,13 @@ function layout(n){
   });
 }
 const LAYOUTS={3:layout(3),4:layout(4),5:layout(5)};
-const BASE_SPEED=56,ACCEL=132,SLIDE_FRICTION=160,ARRIVE_R=30;
+const BASE_SPEED=140,ACCEL=500,SLIDE_FRICTION=320;
 
 function makeRunner(i,pos){
   const dx=CENTER.x-pos.x,dy=CENTER.y-pos.y,L=Math.hypot(dx,dy);
   return {i,x:pos.x+dx/L*44,y:pos.y+dy/L*44,vx:0,vy:0,heading:Math.atan2(dy,dx),base:pos,balls:0,carry:false,
     target:null,state:"idle",stamina:10,dash:false,cut:0,slowStart:0,slideT:0,
+    judgePending:false,judgeKey:"",
     aiT:Math.random()*.4,runPhase:Math.random()*6,face:1,isPlayer:i===0,name:i===0?"YOU":"CPU"+i};
 }
 function setupGame(){
@@ -227,9 +232,18 @@ function setTarget(r,dest,dash){
   /* dest: {kind:'center'} or {kind:'base',idx} */
   const p=dest.kind==="center"?CENTER:runners[dest.idx].base;
   const wasSliding=r.state==="slide";
+  const destKey=dest.kind==="center"?"center":"base"+dest.idx;
+  /* NICE!: tapped the next circle while the grab/drop slide
+     (confirmed the moment the circle was touched) is still going */
+  if(r.isPlayer&&wasSliding&&r.judgePending&&destKey!==r.judgeKey){
+    r.judgePending=false;r.judgeKey="";
+    floater(r.x,r.y-44,"NICE!","#ffe93c",26);
+    burst(r.x,r.y-14,"#ffe93c",10);
+    SE.nice();
+  }
   r.target={kind:dest.kind,idx:dest.idx,x:p.x,y:p.y};
   r.state="run";
-  if(wasSliding){r.cut=.38;if(r.isPlayer)SE.slide();
+  if(wasSliding){r.cut=.45;if(r.isPlayer)SE.slide();
     /* plant the foot: swing momentum toward the new direction, keeping most speed */
     const sp=Math.hypot(r.vx,r.vy),dx=p.x-r.x,dy=p.y-r.y,L=Math.hypot(dx,dy)||1;
     if(sp>20){r.vx=r.vx*.3+dx/L*sp*.72;r.vy=r.vy*.3+dy/L*sp*.72}}
@@ -239,19 +253,25 @@ function setTarget(r,dest,dash){
   else if(!dash&&r.targetChanged){r.dash=false}
 }
 function arrive(r){
+  /* Touching the circle confirms the grab/drop slide. For the
+     player this opens the judgment window: tap the next circle
+     during the slide for NICE!, let the slide end for LATE. */
   const t=r.target;r.target=null;r.dash=false;
-  r.state="slide";r.slideT=.5;
+  r.state="slide";r.slideT=.6;
   if(r.isPlayer)SE.slide();
+  let acted=false;
   if(!r.carry){
-    if(t.kind==="center"&&centerBalls>0){centerBalls--;r.carry=true;onGrab(r)}
+    if(t.kind==="center"&&centerBalls>0){centerBalls--;r.carry=true;acted=true;onGrab(r)}
     else if(t.kind==="base"&&t.idx!==r.i&&runners[t.idx].balls>0){
-      runners[t.idx].balls--;r.carry=true;onGrab(r,true);
+      runners[t.idx].balls--;r.carry=true;acted=true;onGrab(r,true);
       floater(runners[t.idx].base.x,runners[t.idx].base.y-46,"STOLEN!","#ff5252");
     }
   }else if(t.kind==="base"&&t.idx===r.i){
-    r.carry=false;r.balls++;onDrop(r);
+    r.carry=false;r.balls++;acted=true;onDrop(r);
     if(r.balls>=3&&!gameOver)endGame(r);
   }
+  r.judgePending=!!(r.isPlayer&&acted&&!gameOver);
+  r.judgeKey=r.judgePending?(t.kind==="center"?"center":"base"+t.idx):"";
   r.aiT=aiDelay(true);
 }
 function onGrab(r,stolen){if(r.isPlayer||stolen)SE.grab();burst(r.x,r.y-18,"#d7e94a",7)}
@@ -259,10 +279,10 @@ function onDrop(r){SE.drop();burst(r.base.x,r.base.y-10,COLORS[r.i],12);
   floater(r.base.x,r.base.y-50,r.balls+" / 3",COLORS[r.i])}
 function burst(x,y,c,n){for(let i=0;i<n;i++){const a=Math.random()*6.28,s=40+Math.random()*90;
   particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-40,t:.55,c})}}
-function floater(x,y,txt,c){floaters.push({x,y,txt,c,t:1.1})}
+function floater(x,y,txt,c,size){floaters.push({x,y,txt,c,t:1.1,size:size||16})}
 
 function aiDelay(afterAction){
-  const base=level==="easy"?.75:level==="hard"?.16:.38;
+  const base=level==="easy"?.65:level==="hard"?.12:.3;
   return base+Math.random()*base*(afterAction?.7:1);
 }
 function aiThink(r){
@@ -296,13 +316,13 @@ function updateRunner(r,dt){
   const sp=Math.hypot(r.vx,r.vy);
   if(r.state==="run"&&r.target){
     const dx=r.target.x-r.x,dy=r.target.y-r.y,dist=Math.hypot(dx,dy);
-    if(dist<ARRIVE_R){arrive(r)}
+    if(dist<(r.target.kind==="center"?CENTER_R:BASE_R)){arrive(r)}
     else{
       const maxV=BASE_SPEED*speedFactor(r);
       const dvx=dx/dist*maxV-r.vx,dvy=dy/dist*maxV-r.vy;
       let acc=ACCEL;
-      if(r.cut>0)acc*=2.4;                       /* quick cut while sliding */
-      else if(sp<14&&r.slowStart>0)acc*=.42;     /* slow start after stopping */
+      if(r.cut>0)acc*=2.4;                       /* quick cut while sliding (NICE!) */
+      else if(sp<28&&r.slowStart>0)acc*=.42;     /* slow start after stopping (LATE) */
       const dv=Math.hypot(dvx,dvy),cap=acc*dt;
       if(dv>0){const k=Math.min(1,cap/dv);r.vx+=dvx*k;r.vy+=dvy*k}
     }
@@ -311,7 +331,12 @@ function updateRunner(r,dt){
     const dec=SLIDE_FRICTION*dt;
     if(sp<=dec||r.slideT<=0){
       if(sp>0){r.vx*=Math.max(0,(sp-dec))/sp;r.vy*=Math.max(0,(sp-dec))/sp}
-      if(Math.hypot(r.vx,r.vy)<12){r.vx=0;r.vy=0;r.state="idle";r.slowStart=1.2}
+      if(Math.hypot(r.vx,r.vy)<12){r.vx=0;r.vy=0;r.state="idle";r.slowStart=1.2;
+        if(r.judgePending){ /* slide ended with no next tap: LATE */
+          r.judgePending=false;r.judgeKey="";
+          floater(r.x,r.y-44,"LATE","#cfd8dc",17);
+          SE.late();
+        }}
     }else{r.vx-=r.vx/sp*dec;r.vy-=r.vy/sp*dec}
   }else{
     r.vx*=.8;r.vy*=.8;
@@ -351,34 +376,34 @@ function drawBall(x,y,r){
   ctx.beginPath();ctx.arc(x+r*1.15,y,r*1.05,Math.PI-1.1,Math.PI+1.1);ctx.stroke();
   ctx.restore();ctx.beginPath();ctx.arc(x,y,r,0,6.29);ctx.strokeStyle="rgba(90,110,20,.55)";ctx.lineWidth=1;ctx.stroke();
 }
-function drawBasket(x,y,color,count,label,isCenter,tappable){
-  /* true top-down basket: a perfect circle */
-  const R=isCenter?32:29;
+function drawCircle(x,y,color,count,label,isCenter,tappable){
+  /* Just a circle outline, seen from directly above: the center is
+     one dashed white circle, each base is a colored ring. No basket,
+     so the balls inside stay easy to see. */
+  const R=isCenter?CENTER_R:BASE_R;
   ctx.save();
-  if(tappable&&screen==="game"&&!gameOver){
+  if(tappable&&screen==="game"&&!gameOver&&!isCenter){
     const pulse=1+Math.sin(performance.now()/280)*.05;
     ctx.beginPath();ctx.arc(x,y,(R+9)*pulse,0,6.29);
-    ctx.strokeStyle="rgba(255,255,255,.8)";ctx.lineWidth=3;ctx.setLineDash([7,6]);ctx.stroke();ctx.setLineDash([]);
+    ctx.strokeStyle="rgba(255,255,255,.65)";ctx.lineWidth=2.5;ctx.setLineDash([7,6]);ctx.stroke();ctx.setLineDash([]);
   }
-  ctx.beginPath();ctx.arc(x,y+4,R,0,6.29);ctx.fillStyle="rgba(0,0,0,.22)";ctx.fill();
-  ctx.beginPath();ctx.arc(x,y,R,0,6.29);ctx.fillStyle=color;ctx.fill();
-  ctx.strokeStyle="rgba(0,0,0,.3)";ctx.lineWidth=2;ctx.stroke();
-  ctx.beginPath();ctx.arc(x,y,R-7,0,6.29);ctx.fillStyle="#fdf6e3";ctx.fill();
-  /* woven look: concentric rings + radial spokes */
-  ctx.save();ctx.beginPath();ctx.arc(x,y,R-7,0,6.29);ctx.clip();
-  ctx.strokeStyle="rgba(141,110,99,.4)";ctx.lineWidth=1.6;
-  [R-13,R-19].forEach(rr=>{if(rr>4){ctx.beginPath();ctx.arc(x,y,rr,0,6.29);ctx.stroke()}});
-  for(let i=0;i<12;i++){const a=i*Math.PI/6;
-    ctx.beginPath();ctx.moveTo(x+Math.cos(a)*4,y+Math.sin(a)*4);
-    ctx.lineTo(x+Math.cos(a)*(R-7),y+Math.sin(a)*(R-7));ctx.stroke()}
-  ctx.restore();
-  ctx.beginPath();ctx.arc(x,y,R-7,0,6.29);ctx.strokeStyle=color;ctx.lineWidth=2.5;ctx.stroke();
-  /* balls inside, seen from directly above */
+  /* balls inside the circle */
   const shown=Math.min(count,isCenter?9:3);
   const spots=isCenter
     ? [[0,0],[-13,-8],[13,-8],[-13,9],[13,9],[0,-15],[0,16],[-18,1],[18,1]]
     : [[-9,4],[9,4],[0,-9]];
   for(let i=0;i<shown;i++)drawBall(x+spots[i][0],y+spots[i][1],8.5);
+  /* the circle itself */
+  ctx.beginPath();ctx.arc(x,y,R,0,6.29);
+  if(isCenter){
+    ctx.strokeStyle="#fff";ctx.lineWidth=4;ctx.setLineDash([10,7]);
+    if(tappable&&screen==="game"&&!gameOver)ctx.lineDashOffset=-performance.now()/28; /* marching ants: tap me */
+    ctx.stroke();ctx.setLineDash([]);ctx.lineDashOffset=0;
+  }else{
+    ctx.strokeStyle=color;ctx.lineWidth=5;ctx.stroke();
+    ctx.beginPath();ctx.arc(x,y,R+3.5,0,6.29);
+    ctx.strokeStyle="rgba(0,0,0,.18)";ctx.lineWidth=1.6;ctx.stroke();
+  }
   ctx.textAlign="center";
   if(isCenter&&count>0){
     ctx.font="900 15px Arial";
@@ -483,8 +508,8 @@ function draw(){
   /* circle through every base: same angle, same distance from center */
   ctx.beginPath();ctx.arc(CENTER.x,CENTER.y,RADIUS,0,6.29);
   ctx.strokeStyle="rgba(255,255,255,.35)";ctx.lineWidth=2;ctx.setLineDash([4,7]);ctx.stroke();ctx.setLineDash([]);
-  drawBasket(CENTER.x,CENTER.y,"#8d6e63",centerBalls,"",true,!me.carry);
-  runners.forEach(r=>drawBasket(r.base.x,r.base.y,COLORS[r.i],r.balls,r.name,false,
+  drawCircle(CENTER.x,CENTER.y,"#fff",centerBalls,"",true,!me.carry);
+  runners.forEach(r=>drawCircle(r.base.x,r.base.y,COLORS[r.i],r.balls,r.name,false,
     r.isPlayer?me.carry:!me.carry));
   /* target marker: a true circle */
   if(me.target&&screen==="game"){
@@ -492,9 +517,16 @@ function draw(){
     ctx.strokeStyle=me.dash?"#ffe93c":"rgba(255,255,255,.9)";ctx.lineWidth=3.5;ctx.stroke();
   }
   [...runners].sort((a,b)=>a.y-b.y).forEach(drawRunner);
+  /* judgment window: a shrinking ring around YOU while the
+     confirmed grab/drop slide is still going — tap next for NICE! */
+  if(me.judgePending&&screen==="game"&&!gameOver){
+    const frac=Math.max(0,Math.min(1,Math.hypot(me.vx,me.vy)/BASE_SPEED));
+    ctx.beginPath();ctx.arc(me.x,me.y,27,-Math.PI/2,-Math.PI/2+frac*6.29);
+    ctx.strokeStyle="#ffe93c";ctx.lineWidth=4;ctx.lineCap="round";ctx.stroke();ctx.lineCap="butt";
+  }
   particles.forEach(p=>{ctx.globalAlpha=Math.max(0,p.t*1.6);ctx.fillStyle=p.c;
     ctx.beginPath();ctx.arc(p.x,p.y,3.2,0,6.29);ctx.fill()});ctx.globalAlpha=1;
-  floaters.forEach(f=>{ctx.globalAlpha=Math.min(1,f.t);ctx.font="900 16px Arial";ctx.textAlign="center";
+  floaters.forEach(f=>{ctx.globalAlpha=Math.min(1,f.t);ctx.font="900 "+(f.size||16)+"px Arial";ctx.textAlign="center";
     ctx.strokeStyle="rgba(0,0,0,.55)";ctx.lineWidth=3.5;ctx.strokeText(f.txt,f.x,f.y);
     ctx.fillStyle=f.c==="#ff5252"?"#fff":f.c;ctx.fillText(f.txt,f.x,f.y)});ctx.globalAlpha=1;
   drawScores();
@@ -504,7 +536,7 @@ function draw(){
   if(ctx.roundRect)ctx.roundRect(38,H-44,W-76,32,16);else ctx.rect(38,H-44,W-76,32);
   ctx.fillStyle="rgba(10,45,22,.72)";ctx.fill();
   ctx.font="800 13.5px Arial";ctx.textAlign="center";ctx.fillStyle="#fff";
-  ctx.fillText("Tap a basket to run!  Double-tap = dash",W/2,H-23);
+  ctx.fillText(me.judgePending?"👆 TAP NEXT CIRCLE — NICE!":"Tap a circle to run!  Double-tap = dash",W/2,H-23);
   ctx.restore();
   if(countdown>0&&screen==="game"){
     const n=Math.ceil(countdown-.4);
@@ -514,7 +546,7 @@ function draw(){
     const txt=countdown<=.4?"GO!":String(Math.max(1,n));
     ctx.strokeText(txt,W/2,H/2+30);ctx.fillText(txt,W/2,H/2+30);
     ctx.font="800 16px Arial";ctx.fillStyle="#fff";
-    ctx.fillText("Tap a basket to run!",W/2,H/2+66);
+    ctx.fillText("Tap a circle to run!",W/2,H/2+66);
   }
 }
 
@@ -554,6 +586,9 @@ cv.addEventListener("pointerdown",e=>{
   const rect=cv.getBoundingClientRect();
   const x=(e.clientX-rect.left)/rect.width*W,y=(e.clientY-rect.top)/rect.height*H;
   const dest=tapDest(x,y);if(!dest)return;
+  /* tapping the circle you just touched doesn't count as the next
+     decision and must not interrupt the confirmed slide */
+  if(runners[0].state==="slide"&&runners[0].judgePending&&dest.key===runners[0].judgeKey)return;
   const now=performance.now();
   const isDouble=dest.key===lastTap.key&&now-lastTap.t<380;
   lastTap={key:dest.key,t:now};
@@ -604,6 +639,7 @@ fetch(SB_URL+"/rest/v1/rpc/app_hit",{method:"POST",
 /* test hooks */
 window.BC={setupGame,updateRunner,setTarget,aiThink,speedFactor,
   get runners(){return runners},get centerBalls(){return centerBalls},
+  get floaters(){return floaters},
   get gameOver(){return gameOver},
   setPlayers(n){players=n},setLevel(l){level=l},setCountdown(v){countdown=v}};
 </script>
